@@ -1,0 +1,216 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anna Karenina, Just For You</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="book">
+
+        <!-- COVER -->
+        <section class="spread single active" id="spread-0">
+            <div class="page cover">
+                <div class="cover-panel">
+                    <p class="author">Leo Tolstoy</p>
+                    <div class="gold-line"></div>
+                    <h1>Anna<br>Karenina</h1>
+                    <div class="big-heart">♥</div>
+                    <p class="by">Read by my Favorite Person</p>
+                    <div class="gold-ornament">⚜</div>
+                    <button class="btn" onclick="turn(1)">Open the book</button>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- Bookmark: jumps to the chapter with the latest saved audio -->
+    <button class="bookmark-btn" title="Go to last saved audio" onclick="goToLastSaved()">🔖</button>
+    <button class="close-btn" title="Close the book" onclick="turn(0)">📕</button>
+    <script>
+                                // ---------- Supabase settings ----------
+                                const SUPABASE_URL = 'https://udearafbslseilqbicbu.supabase.co';
+                                const SUPABASE_KEY = 'sb_publishable_-jp0G7FSWunAdK1gb4BAjg_Qc4WXD7J';
+                                const BUCKET = 'audio';
+                                const MAX_CHAPTERS = 100;
+
+                                const book = document.querySelector('.book');
+
+                                function publicUrl(key) {
+                                    return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${key}`;
+                                }
+
+                                // Get every file in the bucket (with name and last-updated time)
+                                async function listFiles() {
+                                    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/list/${BUCKET}`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'apikey': SUPABASE_KEY,
+                                            'Authorization': `Bearer ${SUPABASE_KEY}`,
+                                            'Content-Type': 'application/json'
+                                        },
+                                        body: JSON.stringify({ prefix: '', limit: 200, offset: 0 })
+                                    });
+                                    if (!res.ok) return [];
+                                    return await res.json();
+                                }
+
+                                // Upload a file to Supabase
+                                async function uploadAudio(key, file) {
+                                    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${key}`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'apikey': SUPABASE_KEY,
+                                            'Authorization': `Bearer ${SUPABASE_KEY}`,
+                                            'Content-Type': file.type || 'audio/mpeg',
+                                            'x-upsert': 'true'
+                                        },
+                                        body: file
+                                    });
+                                    if (!res.ok) throw new Error('Upload failed: ' + res.status);
+                                }
+
+                                // Delete a file from Supabase
+                                async function deleteAudio(key) {
+                                    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}`, {
+                                        method: 'DELETE',
+                                        headers: {
+                                            'apikey': SUPABASE_KEY,
+                                            'Authorization': `Bearer ${SUPABASE_KEY}`,
+                                            'Content-Type': 'application/json'
+                                        },
+                                        body: JSON.stringify({ prefixes: [key] })
+                                    });
+                                    if (!res.ok) throw new Error('Delete failed: ' + res.status);
+                                }
+
+                                // ---------- Bookmark: go to the chapter with the latest upload ----------
+                                async function goToLastSaved() {
+                                    const files = await listFiles();
+                                    const chapters = files
+                                        .filter(f => /^chapter\d+$/.test(f.name))
+                                        .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+                                    if (chapters.length === 0) {
+                                        alert('No audio has been saved yet.');
+                                        return;
+                                    }
+                                    const n = parseInt(chapters[0].name.replace('chapter', ''), 10);
+                                    turn(n);
+                                }
+
+                                // ---------- Show or hide audio, status, and delete button ----------
+                                function showAudio(key, hasAudio) {
+                                    const audio = document.getElementById('audio-' + key);
+                                    const status = document.getElementById('status-' + key);
+                                    const del = document.getElementById('delete-' + key);
+                                    if (hasAudio) {
+                                        audio.src = publicUrl(key) + '?t=' + Date.now();
+                                        status.textContent = 'Saved online ✓';
+                                        del.style.display = 'inline-block';
+                                    } else {
+                                        audio.removeAttribute('src');
+                                        audio.load();
+                                        status.textContent = '';
+                                        del.style.display = 'none';
+                                    }
+                                }
+
+                                // ---------- Building chapter pages ----------
+                                function buildSpread(i) {
+                                    if (document.getElementById('spread-' + i)) return;
+
+                                    const key = 'chapter' + i;
+                                    const section = document.createElement('section');
+                                    section.className = 'spread';
+                                    section.id = 'spread-' + i;
+                                    section.innerHTML = `
+                                        <div class="page left">
+                                            <h3 class="label">Dedication</h3>
+                                            <div class="rule"></div>
+                                            <p class="dedication">For you, Draco, whose voice makes every chapter come alive,<br>this little book is a gift, made with my whole heart.</p>
+                                            <p class="sign">all my love, Draco</p>
+                                        </div>
+                                        <div class="page right">
+                                            <h2 class="chapter-title">Chapter ${i}</h2>
+                                            <div class="rule"></div>
+                                            <audio id="audio-${key}" controls></audio>
+                                            <div class="audio-actions">
+                                                <label class="upload-btn">
+                                                    Upload audio
+                                                    <input type="file" accept="audio/*" data-chapter="${key}">
+                                                </label>
+                                                <button class="btn delete-btn" id="delete-${key}" style="display:none" onclick="removeAudio('${key}')">Delete audio</button>
+                                            </div>
+                                            <p class="saved" id="status-${key}"></p>
+                                            <div class="nav">
+                                                <button class="btn" onclick="turn(${i - 1})">← Back</button>
+                                                <button class="btn" onclick="turn(${i + 1})">Next →</button>
+                                            </div>
+                                        </div>`;
+                                    book.appendChild(section);
+                                }
+
+                                // ---------- Page turning ----------
+                                function turn(n) {
+                                    if (n < 0) return;
+                                    buildSpread(n);
+                                    document.querySelectorAll('.spread').forEach(s => s.classList.remove('active'));
+                                    document.getElementById('spread-' + n).classList.add('active');
+                                }
+
+                                // ---------- Upload: only audio is allowed ----------
+                                document.addEventListener('change', async (e) => {
+                                    if (!e.target.matches('input[type="file"]')) return;
+                                    const file = e.target.files[0];
+                                    const key = e.target.dataset.chapter;
+                                    if (!file) return;
+
+                                    const isAudio = file.type.startsWith('audio/') ||
+                                        /\.(mp3|m4a|mp4|wav|ogg|aac|flac|webm|opus)$/i.test(file.name);
+
+                                    if (!isAudio) {
+                                        alert('Only audio files can be uploaded. Please choose an audio file.');
+                                        e.target.value = '';
+                                        return;
+                                    }
+
+                                    const status = document.getElementById('status-' + key);
+                                    status.textContent = 'Uploading...';
+                                    try {
+                                        await uploadAudio(key, file);
+                                        showAudio(key, true);
+                                    } catch (err) {
+                                        status.textContent = 'Upload failed. Please try again.';
+                                        console.error(err);
+                                    }
+                                    e.target.value = '';
+                                });
+
+                                // ---------- Delete ----------
+                                async function removeAudio(key) {
+                                    if (!confirm('Delete this audio?')) return;
+                                    try {
+                                        await deleteAudio(key);
+                                        showAudio(key, false);
+                                    } catch (err) {
+                                        alert('Could not delete. Please try again.');
+                                        console.error(err);
+                                    }
+                                }
+
+                                // ---------- On open: show every chapter that has audio online ----------
+                                listFiles().then(files => {
+                                    const nums = files
+                                        .map(f => parseInt(f.name.replace('chapter', ''), 10))
+                                        .filter(n => !isNaN(n));
+                                    const last = Math.max(1, ...nums);
+                                    for (let i = 1; i <= last && i <= MAX_CHAPTERS; i++) {
+                                        buildSpread(i);
+                                        showAudio('chapter' + i, files.some(f => f.name === 'chapter' + i));
+                                    }
+                                });
+    </script>
+</body>
+</html>
